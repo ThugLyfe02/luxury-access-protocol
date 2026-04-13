@@ -17,9 +17,11 @@ import { MarketplaceRole } from '../../src/domain/enums/MarketplaceRole';
 import { RentalTimelineAssembler } from '../../src/application/intelligence/RentalTimelineAssembler';
 import {
   FakeAuditReader,
+  FakeClaimReader,
   FakeOutboxReader,
   FakeReconciliationReader,
   FakeRentalReader,
+  FakeReviewReader,
   makeAuditEntry,
   makeFinding,
   makeOutboxEvent,
@@ -56,6 +58,8 @@ function buildAppWithTimeline() {
     new FakeOutboxReader(outbox),
     new FakeReconciliationReader(findings),
     new FakeAuditReader(audit),
+    new FakeReviewReader([]),
+    new FakeClaimReader([]),
   );
 
   const base = makeTestApp();

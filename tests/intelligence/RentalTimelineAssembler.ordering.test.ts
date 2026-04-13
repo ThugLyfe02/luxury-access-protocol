@@ -10,9 +10,11 @@ import { RentalTimelineAssembler } from '../../src/application/intelligence/Rent
 import { TimelineEvent } from '../../src/application/intelligence/TimelineEvent';
 import {
   FakeAuditReader,
+  FakeClaimReader,
   FakeOutboxReader,
   FakeReconciliationReader,
   FakeRentalReader,
+  FakeReviewReader,
   makeAuditEntry,
   makeFinding,
   makeOutboxEvent,
@@ -32,11 +34,15 @@ function buildAssembler(
   const outboxReader = new FakeOutboxReader(opts.outbox ?? []);
   const reconciliationReader = new FakeReconciliationReader(opts.findings ?? []);
   const auditReader = new FakeAuditReader(opts.audit ?? []);
+  const reviewReader = new FakeReviewReader([]);
+  const claimReader = new FakeClaimReader([]);
   return new RentalTimelineAssembler(
     rentalReader,
     outboxReader,
     reconciliationReader,
     auditReader,
+    reviewReader,
+    claimReader,
   );
 }
 

@@ -14,6 +14,8 @@
 import { Rental } from '../../../domain/entities/Rental';
 import { OutboxEvent } from '../../../domain/entities/OutboxEvent';
 import { ReconciliationFinding } from '../../../domain/entities/ReconciliationFinding';
+import { ManualReviewCase } from '../../../domain/entities/ManualReviewCase';
+import { InsuranceClaim } from '../../../domain/entities/InsuranceClaim';
 import { AuditEntry } from '../../audit/AuditEntry';
 
 export interface RentalReader {
@@ -34,4 +36,23 @@ export interface AuditReader {
    * Matches the existing `AuditLog.entries()` contract.
    */
   entries(): ReadonlyArray<AuditEntry>;
+}
+
+/**
+ * Narrowed read-only view of review cases. Matches a structural subset
+ * of ReviewRepository; mutation methods (save) are deliberately absent.
+ */
+export interface ReviewReader {
+  findUnresolvedByRentalId(rentalId: string): Promise<ManualReviewCase[]>;
+}
+
+/**
+ * Narrowed read-only view of insurance claims. Matches a structural
+ * subset of ClaimRepository. Uses the same two query methods the
+ * existing AdminRentalInspectionService uses, so release-block
+ * evaluation is guaranteed to operate on the same input set.
+ */
+export interface ClaimReader {
+  findByRentalId(rentalId: string): Promise<InsuranceClaim[]>;
+  findOpenByWatchId(watchId: string): Promise<InsuranceClaim[]>;
 }

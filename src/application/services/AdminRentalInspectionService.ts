@@ -9,6 +9,7 @@ import { ClaimRepository } from '../../domain/interfaces/ClaimRepository';
 import { ReviewFreezePolicy, FreezeCheckResult } from '../../domain/services/ReviewFreezePolicy';
 import { Actor } from '../auth/Actor';
 import { AuthorizationGuard } from '../auth/AuthorizationGuard';
+import { computeReleaseBlockReasons } from './computeReleaseBlockReasons';
 
 /**
  * Structured view of a rental's current state and all active blockers.
@@ -85,53 +86,22 @@ export class AdminRentalInspectionService {
         this.claimRepo.findOpenByWatchId(rental.watchId),
       ]);
 
-    // Compute freeze check
+    // Compute freeze check (still returned in the inspection result for
+    // callers that need the full breakdown).
     const freezeCheck = ReviewFreezePolicy.checkRentalFreeze(
       rentalId,
       unresolvedReviewCases,
     );
 
-    // Compute release block reasons
-    const releaseBlockReasons: string[] = [];
-
-    if (rental.isTerminal()) {
-      releaseBlockReasons.push(`Rental is in terminal state: ${rental.escrowStatus}`);
-    }
-
-    if (rental.escrowStatus !== EscrowStatus.EXTERNAL_PAYMENT_CAPTURED && !rental.isTerminal()) {
-      releaseBlockReasons.push(`Payment not captured (current: ${rental.escrowStatus})`);
-    }
-
-    if (!rental.returnConfirmed) {
-      releaseBlockReasons.push('Return not confirmed by watch owner');
-    }
-
-    if (rental.disputeOpen) {
-      releaseBlockReasons.push('Dispute is open');
-    }
-
-    if (freezeCheck.frozen) {
-      for (const reason of freezeCheck.reasons) {
-        releaseBlockReasons.push(`Review freeze: ${reason}`);
-      }
-    }
-
-    if (openClaimsOnRental.length > 0) {
-      releaseBlockReasons.push(
-        `${openClaimsOnRental.length} open insurance claim(s) on this rental`,
-      );
-    }
-
-    if (openClaimsOnWatch.length > 0) {
-      const watchOnlyClaims = openClaimsOnWatch.filter(
-        (c) => c.rentalId !== rentalId,
-      );
-      if (watchOnlyClaims.length > 0) {
-        releaseBlockReasons.push(
-          `${watchOnlyClaims.length} open insurance claim(s) on this watch from other rentals`,
-        );
-      }
-    }
+    // Compute release block reasons via shared pure helper. Keeps a
+    // single source of truth for this rule set so read-only diagnostic
+    // layers (e.g., operator intelligence) cannot drift.
+    const releaseBlockReasons = computeReleaseBlockReasons({
+      rental,
+      unresolvedReviewCases,
+      openClaimsOnRental,
+      openClaimsOnWatch,
+    });
 
     return {
       rental,

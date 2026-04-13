@@ -15,18 +15,25 @@
  */
 import { AuditEntry } from '../../../src/application/audit/AuditEntry';
 import { Actor } from '../../../src/application/auth/Actor';
+import { InsuranceClaim } from '../../../src/domain/entities/InsuranceClaim';
+import { ManualReviewCase } from '../../../src/domain/entities/ManualReviewCase';
 import { OutboxEvent, OutboxEventStatus, OutboxEventTopic } from '../../../src/domain/entities/OutboxEvent';
 import { ReconciliationFinding } from '../../../src/domain/entities/ReconciliationFinding';
 import { Rental } from '../../../src/domain/entities/Rental';
 import { DriftType } from '../../../src/domain/enums/DriftType';
+import { InsuranceClaimStatus } from '../../../src/domain/enums/InsuranceClaimStatus';
 import { MarketplaceRole } from '../../../src/domain/enums/MarketplaceRole';
 import { ReconciliationSeverity } from '../../../src/domain/enums/ReconciliationSeverity';
 import { ReconciliationStatus } from '../../../src/domain/enums/ReconciliationStatus';
+import { ReviewSeverity } from '../../../src/domain/enums/ReviewSeverity';
+import { ReviewStatus } from '../../../src/domain/enums/ReviewStatus';
 import {
   AuditReader,
+  ClaimReader,
   OutboxReader,
   ReconciliationReader,
   RentalReader,
+  ReviewReader,
 } from '../../../src/application/intelligence/ports/IntelligenceReaders';
 
 // --- Fake readers ------------------------------------------------------
@@ -74,6 +81,26 @@ export class FakeAuditReader implements AuditReader {
   }
 }
 
+export class FakeReviewReader implements ReviewReader {
+  constructor(private readonly cases: ReadonlyArray<ManualReviewCase>) {}
+
+  async findUnresolvedByRentalId(rentalId: string): Promise<ManualReviewCase[]> {
+    return this.cases.filter((c) => c.rentalId === rentalId && c.isOpen());
+  }
+}
+
+export class FakeClaimReader implements ClaimReader {
+  constructor(private readonly claims: ReadonlyArray<InsuranceClaim>) {}
+
+  async findByRentalId(rentalId: string): Promise<InsuranceClaim[]> {
+    return this.claims.filter((c) => c.rentalId === rentalId);
+  }
+
+  async findOpenByWatchId(watchId: string): Promise<InsuranceClaim[]> {
+    return this.claims.filter((c) => c.watchId === watchId && c.isOpen());
+  }
+}
+
 // --- Factory helpers ---------------------------------------------------
 
 export function makeRental(
@@ -91,6 +118,46 @@ export function makeRental(
     watchId: overrides.watchId ?? 'watch-1',
     rentalPrice: overrides.rentalPrice ?? 1000,
     createdAt: overrides.createdAt ?? new Date('2026-04-13T09:00:00.000Z'),
+  });
+}
+
+/**
+ * Restore a Rental at an arbitrary state for tests that need to exercise
+ * specific posture combinations (e.g., captured + return not confirmed).
+ * Uses Rental.restore so FSM transitions are skipped; invariants that
+ * restore enforces still apply.
+ */
+export function makeRentalAt(overrides: {
+  id?: string;
+  renterId?: string;
+  watchId?: string;
+  rentalPrice?: number;
+  escrowStatus: string;
+  externalPaymentIntentId?: string | null;
+  externalTransferId?: string | null;
+  returnConfirmed?: boolean;
+  disputeOpen?: boolean;
+  createdAt?: Date;
+  version?: number;
+}): Rental {
+  const escrowStatus = overrides.escrowStatus;
+  const defaultPI =
+    escrowStatus === 'NOT_STARTED' ? null : 'pi_default';
+  return Rental.restore({
+    id: overrides.id ?? 'rental-1',
+    renterId: overrides.renterId ?? 'renter-1',
+    watchId: overrides.watchId ?? 'watch-1',
+    rentalPrice: overrides.rentalPrice ?? 1000,
+    escrowStatus,
+    externalPaymentIntentId:
+      overrides.externalPaymentIntentId !== undefined
+        ? overrides.externalPaymentIntentId
+        : defaultPI,
+    externalTransferId: overrides.externalTransferId ?? null,
+    returnConfirmed: overrides.returnConfirmed ?? false,
+    disputeOpen: overrides.disputeOpen ?? false,
+    createdAt: overrides.createdAt ?? new Date('2026-04-13T09:00:00.000Z'),
+    version: overrides.version ?? 0,
   });
 }
 
@@ -156,6 +223,72 @@ export function makeFinding(
     resolvedBy: null,
     repairAction: null,
     metadata: {},
+  });
+}
+
+export function makeReviewCase(
+  overrides: {
+    id: string;
+    rentalId: string;
+    createdAt: string;
+    severity?: ReviewSeverity;
+    status?: ReviewStatus;
+    reason?: string;
+  },
+): ManualReviewCase {
+  const severity = overrides.severity ?? ReviewSeverity.HIGH;
+  const createdAt = new Date(overrides.createdAt);
+  // Match SLA_DEADLINES_MS in ManualReviewCase for HIGH (8h).
+  const slaOffsetMs: Record<ReviewSeverity, number> = {
+    [ReviewSeverity.CRITICAL]: 2 * 60 * 60 * 1000,
+    [ReviewSeverity.HIGH]: 8 * 60 * 60 * 1000,
+    [ReviewSeverity.MEDIUM]: 24 * 60 * 60 * 1000,
+    [ReviewSeverity.LOW]: 72 * 60 * 60 * 1000,
+  };
+  return ManualReviewCase.restore({
+    id: overrides.id,
+    rentalId: overrides.rentalId,
+    severity,
+    reason: overrides.reason ?? 'test-review',
+    createdAt,
+    status: overrides.status ?? ReviewStatus.OPEN,
+    assignedTo: null,
+    resolvedBy: null,
+    resolvedAt: null,
+    resolution: null,
+    version: 0,
+    freezeTargets: [{ entityType: 'Rental', entityId: overrides.rentalId }],
+    slaDeadline: new Date(createdAt.getTime() + slaOffsetMs[severity]),
+  });
+}
+
+export function makeInsuranceClaim(
+  overrides: {
+    id: string;
+    rentalId: string;
+    watchId: string;
+    filedAt: string;
+    status?: InsuranceClaimStatus;
+    policyId?: string;
+    claimAmount?: number;
+    reason?: string;
+  },
+): InsuranceClaim {
+  return InsuranceClaim.restore({
+    id: overrides.id,
+    policyId: overrides.policyId ?? 'policy-1',
+    rentalId: overrides.rentalId,
+    watchId: overrides.watchId,
+    claimAmount: overrides.claimAmount ?? 100,
+    reason: overrides.reason ?? 'test-claim',
+    filedAt: new Date(overrides.filedAt),
+    status: overrides.status ?? InsuranceClaimStatus.FILED,
+    reviewedBy: null,
+    reviewedAt: null,
+    paidOutAt: null,
+    payoutAmount: null,
+    denialReason: null,
+    version: 0,
   });
 }
 

@@ -93,14 +93,102 @@ export interface TimelineEvent {
 }
 
 /**
+ * Compact pointer to the most recent event in a single timeline
+ * category. Anchors are a *selection* over the already-sorted `events`
+ * array — never inference, never a ranking beyond the deterministic
+ * ordering rules defined in RentalTimelineAssembler.compareEvents.
+ */
+export interface TimelineAnchor {
+  readonly id: string;
+  readonly category: TimelineCategory;
+  readonly timestamp: string;
+  readonly summary: string;
+}
+
+/**
+ * Latest event per category. `null` when the category has no events.
+ */
+export interface TimelineAnchors {
+  readonly lastLifecycleEvent: TimelineAnchor | null;
+  readonly lastOutboxEvent: TimelineAnchor | null;
+  readonly lastWebhookEvent: TimelineAnchor | null;
+  readonly lastReconciliationFinding: TimelineAnchor | null;
+  readonly lastAutoRepairEvent: TimelineAnchor | null;
+}
+
+/**
+ * Event buckets grouped by category. This is a *grouping* over the
+ * same `events` array — no synthetic events, no filtering beyond
+ * category, no reordering within a bucket.
+ */
+export interface TimelineSections {
+  readonly lifecycle: ReadonlyArray<TimelineEvent>;
+  readonly webhook: ReadonlyArray<TimelineEvent>;
+  readonly outbox: ReadonlyArray<TimelineEvent>;
+  readonly reconciliation: ReadonlyArray<TimelineEvent>;
+  readonly repair: ReadonlyArray<TimelineEvent>;
+}
+
+/**
+ * Persisted-state presentation of the rental's current posture.
+ *
+ * - `currentState` is a direct read of `rental.escrowStatus`. It
+ *   matches `snapshot.escrowStatus` byte-for-byte by construction.
+ * - `releaseBlocked` / `releaseBlockReasons` are computed by the
+ *   shared helper `computeReleaseBlockReasons`, which is also used by
+ *   AdminRentalInspectionService. Not inference: the exact rule set
+ *   the system uses for actual release gating.
+ */
+export interface CurrentStateSummary {
+  readonly currentState: string;
+  readonly releaseBlocked: boolean;
+  readonly releaseBlockReasons: ReadonlyArray<string>;
+}
+
+/**
+ * Structural evidence presence flags. Every flag is a boolean
+ * detector over raw persisted records — no cause claim, no diagnosis.
+ * See RentalTimelineAssembler for exact per-flag definitions.
+ */
+export interface TimelineFlags {
+  /**
+   * A `payment.transfer_to_owner` outbox event is SUCCEEDED while the
+   * rental is not in FUNDS_RELEASED_TO_OWNER. Detectable pattern only;
+   * this does not claim a cause or a repair path.
+   */
+  readonly hasSucceededOutboxWithoutRelease: boolean;
+  /** At least one OutboxEvent is persisted with status DEAD_LETTER. */
+  readonly hasDeadLetterEvent: boolean;
+  /** At least one ReconciliationFinding exists for this rental. */
+  readonly hasReconciliationFinding: boolean;
+  /** At least one audit entry with action `reconciliation_transfer_backfill`. */
+  readonly hasAutoRepair: boolean;
+  /**
+   * At least one audit entry whose action starts with `webhook_` and
+   * whose outcome is not `'success'`. The sole success-outcome webhook
+   * action is `webhook_processed:*`; all rejection paths use
+   * `outcome: 'blocked' | 'error'`.
+   */
+  readonly hasWebhookRejections: boolean;
+}
+
+/**
  * Response DTO for GET /admin/intelligence/rentals/:rentalId/timeline.
  *
  * `snapshot` is the current rental state at generation time — the same
  * raw fields already surfaced by AdminRentalInspectionService, but not
  * derived: each value is a direct read from the Rental entity.
  *
- * `evidenceIndex` provides a tamper-evident count of the source records
- * consulted, so operators can detect silent truncation.
+ * `currentStateSummary`, `anchors`, `sections`, and `flags` are the
+ * O.1.5 usability layer: selections, groupings, and structural
+ * booleans over the same records already consulted. They do not
+ * introduce a second source of truth.
+ *
+ * `events` remains the canonical flat sequence — preserved unchanged
+ * across O.1 → O.1.5.
+ *
+ * `evidenceIndex` provides a tamper-evident count of the source
+ * records consulted, so operators can detect silent truncation.
  */
 export interface RentalTimelineResponse {
   readonly rentalId: string;
@@ -113,6 +201,10 @@ export interface RentalTimelineResponse {
     readonly externalTransferId: string | null;
     readonly version: number;
   };
+  readonly currentStateSummary: CurrentStateSummary;
+  readonly anchors: TimelineAnchors;
+  readonly sections: TimelineSections;
+  readonly flags: TimelineFlags;
   readonly events: ReadonlyArray<TimelineEvent>;
   readonly evidenceIndex: {
     readonly auditEntries: number;

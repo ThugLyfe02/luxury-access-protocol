@@ -9,9 +9,11 @@ import { describe, it, expect } from 'vitest';
 import { RentalTimelineAssembler } from '../../src/application/intelligence/RentalTimelineAssembler';
 import {
   FakeAuditReader,
+  FakeClaimReader,
   FakeOutboxReader,
   FakeReconciliationReader,
   FakeRentalReader,
+  FakeReviewReader,
   makeAuditEntry,
   makeFinding,
   makeOutboxEvent,
@@ -33,6 +35,8 @@ function buildAssembler(
     new FakeOutboxReader(opts.outbox ?? []),
     new FakeReconciliationReader(opts.findings ?? []),
     new FakeAuditReader(opts.audit ?? []),
+    new FakeReviewReader([]),
+    new FakeClaimReader([]),
   );
 }
 
