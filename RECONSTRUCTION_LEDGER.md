@@ -172,6 +172,44 @@ No files modified. Findings documented below.
 
 ---
 
+## Phase O.1 — Operator Intelligence: Rental Timeline Foundation
+
+**Status:** Complete
+**Compile:** Pass (`npx tsc --noEmit`)
+**Tests:** 86 files / 1069 tests pass (24 new, 1045 preserved unchanged)
+
+| Action | File |
+|---|---|
+| Created | `src/application/intelligence/ports/IntelligenceReaders.ts` |
+| Created | `src/application/intelligence/TimelineEvent.ts` |
+| Created | `src/application/intelligence/RentalTimelineAssembler.ts` |
+| Created | `src/http/routes/operatorIntelligenceRoutes.ts` |
+| Modified | `src/http/app.ts` (import + optional dep field + conditional mount only) |
+| Created | `tests/intelligence/support/fakes.ts` |
+| Created | `tests/intelligence/RentalTimelineAssembler.ordering.test.ts` |
+| Created | `tests/intelligence/RentalTimelineAssembler.categories.test.ts` |
+| Created | `tests/intelligence/RentalTimelineAssembler.readOnly.test.ts` |
+| Created | `tests/intelligence/operatorIntelligenceRoutes.test.ts` |
+
+**Scope:**
+- Read-only rental-centric timeline at `GET /admin/intelligence/rentals/:rentalId/timeline`.
+- Mounted under the existing `/admin` chain (`requireAuth` + `requireAdmin` inherited unchanged).
+- Sources: Rental snapshot, AuditEntry (via `AuditLog.entries()`), OutboxEvent (`findByAggregate`), ReconciliationFinding (`findByAggregate`).
+- Five categories: `RENTAL_LIFECYCLE`, `OUTBOX_DISPATCH`, `WEBHOOK_INGESTION`, `RECONCILIATION_FINDING`, `AUTO_REPAIR`.
+- Every event is `certainty: 'OBSERVED'` + `derivation: 'RAW'` — no inference, no join.
+
+**Determinism contract:**
+- 6-level comparator (occurredAt → recordedAt → categoryRank → source.kind → source.id → id).
+- Stable sort + no non-deterministic inputs (except `generatedAt`, tested for stripped byte-equality).
+
+**Safety boundaries:**
+- Narrowed reader ports expose only `.findById`, `.findByAggregate`, `.entries()` — mutation is a compile error inside the intelligence layer.
+- No new tables. No persisted derived state.
+- No provider write paths touched.
+- No existing test behavior changed; only additive route registration in `app.ts`.
+
+---
+
 ## Unresolved Structural Gaps
 
 These are known issues identified by adversarial audit. They are not bugs to fix casually — they require deliberate architectural decisions.

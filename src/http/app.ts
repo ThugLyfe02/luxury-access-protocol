@@ -11,6 +11,7 @@ import { createReconciliationAdminRoutes, ReconciliationAdminRouteDeps } from '.
 import { createResilienceAdminRoutes, ResilienceAdminRouteDeps } from './routes/resilienceAdminRoutes';
 import { createObservabilityRoutes, ObservabilityRouteDeps } from './routes/observabilityRoutes';
 import { createTransferDiagnosticsRoutes, TransferDiagnosticsRouteDeps } from './routes/transferDiagnosticsRoutes';
+import { createOperatorIntelligenceRoutes, OperatorIntelligenceRouteDeps } from './routes/operatorIntelligenceRoutes';
 import { createWebhookRoutes } from './routes/webhookRoutes';
 import { WebhookController } from './webhookController';
 import { JwtTokenService } from '../auth/JwtTokenService';
@@ -29,6 +30,7 @@ export interface AppDeps {
   resilienceAdmin?: ResilienceAdminRouteDeps;
   observability?: ObservabilityRouteDeps;
   transferDiagnostics?: TransferDiagnosticsRouteDeps;
+  operatorIntelligence?: OperatorIntelligenceRouteDeps;
   webhookController: WebhookController;
   tokenService: JwtTokenService;
   rateLimiters?: {
@@ -119,6 +121,9 @@ export function createApp(deps: AppDeps): Express {
   }
   if (deps.transferDiagnostics) {
     app.use(createTransferDiagnosticsRoutes(deps.transferDiagnostics));
+  }
+  if (deps.operatorIntelligence) {
+    app.use(createOperatorIntelligenceRoutes(deps.operatorIntelligence));
   }
 
   // 10. Central error handler — must be registered last
